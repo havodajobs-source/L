@@ -40,29 +40,41 @@ def keep_awake():
 
 threading.Thread(target=keep_awake, daemon=True).start()
 
-# --- 3. הגדרות הבוט החדש ו-JSONBin ---
-TOKEN = os.environ.get('HISTORY_BOT_TOKEN', '9261360132:AAFuB1xtrlVyjdNrOHIpheOt5mi1PGSynAo')
-ADMIN_ID = str(os.environ.get('ADMIN_ID', '9117707312'))
-JSONBIN_API_KEY = os.environ.get('JSONBIN_API_KEY', '$2a$10$MyiqOwUKfW/CrW9W59aL7OxMhumTrKj9bcsl3PCMPtgMEFHnr1T8q')
-JSONBIN_BIN_ID = os.environ.get('JSONBIN_BIN_ID', '6a15e64c5e02c046e3196e71')
+# --- 3. הגדרות הבוט החדש ו-JSONBin (מעודכן לחשבון החדש) ---
+TOKEN = os.environ.get('HISTORY_BOT_TOKEN', '9261360132:AAFuB1xtrlVyjdNrOHIpheOt5mi1PGSynAo').strip()
+ADMIN_ID = str(os.environ.get('ADMIN_ID', '9117707312')).strip()
+JSONBIN_API_KEY = os.environ.get('JSONBIN_API_KEY', '$2a$10$7R7vP3KZQDfGRE..8kKyw.ZYtwx23gwhAzFC8BtnGaczcWnOW5cjC').strip()
+JSONBIN_BIN_ID = os.environ.get('JSONBIN_BIN_ID', '6b2d414327a63f3294d8562c').strip()
 
 bot = telebot.TeleBot(TOKEN)
 JSONBIN_URL = f"https://api.jsonbin.io/v3/b/{JSONBIN_BIN_ID}"
 
-# --- טעינת היסטוריה מ-JSONBin ---
+# --- טעינת היסטוריה מ-JSONBin (מחזיר טופל: רשימה, שגיאה) ---
 def load_history():
     try:
         req = urllib.request.Request(
             f"{JSONBIN_URL}/latest",
-            headers={'X-Master-Key': JSONBIN_API_KEY}
+            headers={
+                'X-Master-Key': JSONBIN_API_KEY,
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'application/json'
+            }
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode('utf-8'))
             record = data.get('record', [])
-            return record if isinstance(record, list) else []
+            return (record if isinstance(record, list) else []), None
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode('utf-8', errors='ignore')[:200]
+        except Exception:
+            pass
+        print(f"HTTP Error loading history: {e.code} {e.reason} - {err_body}")
+        return None, f"HTTP {e.code} ({e.reason}): {err_body}"
     except Exception as e:
         print(f"Error loading history: {e}")
-        return None
+        return None, str(e)
 
 # --- בדיקת תקינות של קישור ---
 def check_url_status(url):
@@ -119,7 +131,7 @@ def check_bot_availability(message):
     if str(message.from_user.id) != ADMIN_ID:
         return
     status_msg = bot.send_message(message.chat.id, "בודק זמינות... ⏳")
-    history = load_history()
+    history, err = load_history()
 
     if history is not None:
         text = (
@@ -130,7 +142,8 @@ def check_bot_availability(message):
     else:
         text = (
             "⚠️ **הבוט פעיל, אבל יש בעיה בחיבור למאגר (JSONBin).**\n"
-            "בדוק את ה-API Key או ה-Bin ID."
+            f"• **Bin ID:** `{JSONBIN_BIN_ID}`\n"
+            f"• **השגיאה המדויקת:** `{err}`"
         )
 
     bot.edit_message_text(text, message.chat.id, status_msg.message_id, parse_mode="Markdown")
@@ -158,7 +171,7 @@ def handle_check_callback(call):
     except Exception:
         pass
 
-    history = load_history()
+    history, _ = load_history()
     if not history or idx >= len(history):
         try:
             bot.edit_message_reply_markup(chat_id, message_id, reply_markup=get_single_check_keyboard(idx, "⚠️ לא נמצא"))
@@ -176,9 +189,9 @@ def handle_check_callback(call):
 
 # --- חיפוש ובדיקה ברקע כששולחים מספר שובר ---
 def run_background_search(chat_id, query_text, status_msg_id):
-    history = load_history()
+    history, err = load_history()
     if history is None:
-        bot.edit_message_text("❌ שגיאה בחיבור למאגר (JSONBin).", chat_id, status_msg_id)
+        bot.edit_message_text(f"❌ שגיאה בחיבור למאגר (JSONBin).\n<code>{err}</code>", chat_id, status_msg_id, parse_mode="HTML")
         return
 
     query = query_text.lower()
