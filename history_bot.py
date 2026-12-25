@@ -40,17 +40,22 @@ def keep_awake():
 
 threading.Thread(target=keep_awake, daemon=True).start()
 
-# --- 3. הגדרות הבוט החדש ו-JSONBin (מעודכן לחשבון החדש) ---
-TOKEN = os.environ.get('HISTORY_BOT_TOKEN', '9261360132:AAFuB1xtrlVyjdNrOHIpheOt5mi1PGSynAo').strip()
+# --- 3. הגדרות מה-Environment של Render בלבד ---
+TOKEN = os.environ.get('HISTORY_BOT_TOKEN', '').strip()
 ADMIN_ID = str(os.environ.get('ADMIN_ID', '9117707312')).strip()
-JSONBIN_API_KEY = os.environ.get('JSONBIN_API_KEY', '$2a$10$7R7vP3KZQDfGRE..8kKyw.ZYtwx23gwhAzFC8BtnGaczcWnOW5cjC').strip()
-JSONBIN_BIN_ID = os.environ.get('JSONBIN_BIN_ID', '6b2d414327a63f3294d8562c').strip()
+JSONBIN_API_KEY = os.environ.get('JSONBIN_API_KEY', '').strip()
+JSONBIN_BIN_ID = os.environ.get('JSONBIN_BIN_ID', '').strip()
 
 bot = telebot.TeleBot(TOKEN)
 JSONBIN_URL = f"https://api.jsonbin.io/v3/b/{JSONBIN_BIN_ID}"
 
-# --- טעינת היסטוריה מ-JSONBin (מחזיר טופל: רשימה, שגיאה) ---
+def is_admin(user_id):
+    return str(user_id) == ADMIN_ID
+
+# --- טעינת היסטוריה מ-JSONBin ---
 def load_history():
+    if not JSONBIN_API_KEY or not JSONBIN_BIN_ID:
+        return None, "חסר JSONBIN_API_KEY או JSONBIN_BIN_ID ב-Environment"
     try:
         req = urllib.request.Request(
             f"{JSONBIN_URL}/latest",
@@ -97,7 +102,7 @@ def check_url_status(url):
     except Exception:
         return "❌ האתר נפל"
 
-# --- תפריט הכפתורים המצומצם ---
+# --- תפריט הכפתורים ---
 def get_main_menu():
     markup = ReplyKeyboardMarkup(resize_keyboard=True)
     markup.row(
@@ -114,7 +119,8 @@ def get_single_check_keyboard(index, text="בדיקה 🧐"):
 # --- פקודת /start ---
 @bot.message_handler(commands=['start', 'menu'])
 def send_welcome(message):
-    if str(message.from_user.id) != ADMIN_ID:
+    if not is_admin(message.from_user.id):
+        bot.send_message(message.chat.id, "⛔ אין לך גישה לבוט זה.")
         return
     bot.send_message(
         message.chat.id,
@@ -128,7 +134,8 @@ def send_welcome(message):
 # --- כפתור 1: בדיקת זמינות הבוט ו-JSONBin ---
 @bot.message_handler(func=lambda m: m.text == "🟢 בדיקת זמינות הבוט")
 def check_bot_availability(message):
-    if str(message.from_user.id) != ADMIN_ID:
+    if not is_admin(message.from_user.id):
+        bot.send_message(message.chat.id, "⛔ אין לך גישה לבוט זה.")
         return
     status_msg = bot.send_message(message.chat.id, "בודק זמינות... ⏳")
     history, err = load_history()
@@ -151,15 +158,16 @@ def check_bot_availability(message):
 # --- כפתור 2: חיפוש ובדיקת שובר ---
 @bot.message_handler(func=lambda m: m.text == "🔍 חיפוש ובדיקת שובר")
 def prompt_search(message):
-    if str(message.from_user.id) != ADMIN_ID:
+    if not is_admin(message.from_user.id):
+        bot.send_message(message.chat.id, "⛔ אין לך גישה לבוט זה.")
         return
     bot.send_message(message.chat.id, "שלח לי עכשיו את **מספר השובר** (או חלק משם השובר) ואבדוק את התקינות שלו ברקע:")
 
-# --- בדיקה חוזרת על כפתור שמתעדכן במקום ---
+# --- בדיקה חוזרת על כפתור ---
 @bot.callback_query_handler(func=lambda call: call.data.startswith("chk_"))
 def handle_check_callback(call):
-    if str(call.from_user.id) != ADMIN_ID:
-        bot.answer_callback_query(call.id)
+    if not is_admin(call.from_user.id):
+        bot.answer_callback_query(call.id, "⛔ אין לך גישה לבוט זה.", show_alert=True)
         return
 
     idx = int(call.data.split("_", 1)[1])
@@ -187,7 +195,7 @@ def handle_check_callback(call):
         pass
     bot.answer_callback_query(call.id)
 
-# --- חיפוש ובדיקה ברקע כששולחים מספר שובר ---
+# --- חיפוש ובדיקה ברקע ---
 def run_background_search(chat_id, query_text, status_msg_id):
     history, err = load_history()
     if history is None:
@@ -230,7 +238,8 @@ def run_background_search(chat_id, query_text, status_msg_id):
 
 @bot.message_handler(func=lambda message: True)
 def handle_search_message(message):
-    if str(message.from_user.id) != ADMIN_ID:
+    if not is_admin(message.from_user.id):
+        bot.send_message(message.chat.id, "⛔ אין לך גישה לבוט זה.")
         return
 
     text = (message.text or "").strip()
